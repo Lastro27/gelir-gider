@@ -221,16 +221,14 @@ function QuickTransactionForm({
 
   async function handleReceiptScan(file: File | null) {
     if (!file) return;
-    const allowedImages = ["image/jpeg", "image/png", "image/webp"];
-    if (!allowedImages.includes(file.type)) {
-      if (file.type === "application/pdf") {
-        setReceiptFile(file);
-        toast.info(
-          "PDF eklendi. Otomatik tutar okuma yalnızca JPG, PNG veya WEBP fotoğraflarda çalışır.",
-        );
-      } else {
-        toast.error("Yalnızca JPG, PNG veya WEBP fiş fotoğrafları taranabilir.");
-      }
+    const allowedFiles = [
+      "image/jpeg",
+      "image/png",
+      "image/webp",
+      "application/pdf",
+    ];
+    if (!allowedFiles.includes(file.type)) {
+      toast.error("Yalnızca JPG, PNG, WEBP veya PDF dosyaları taranabilir.");
       return;
     }
 
@@ -256,25 +254,29 @@ function QuickTransactionForm({
       if (parsed.recipientName && !recipientName) {
         setRecipientName(parsed.recipientName);
       }
+      if (parsed.description && !description) {
+        setDescription(parsed.description);
+      }
       if (parsed.dateTimeLocal) {
         setDateTimeLocal(parsed.dateTimeLocal);
       }
-      if (parsed.recipientName || parsed.dateTimeLocal) {
+      if (parsed.recipientName || parsed.dateTimeLocal || parsed.description) {
         setShowDetails(true);
       }
 
       if (parsed.amountText) {
         const parts = [`₺${parsed.amountText}`];
         if (parsed.recipientName) parts.push(parsed.recipientName);
-        toast.success(`Fiş okundu: ${parts.join(" • ")}`);
+        const engineLabel = parsed.engine === "gemini" ? "Gemini AI" : "OCR";
+        toast.success(`Fiş okundu (${engineLabel}): ${parts.join(" • ")}`);
       } else {
         toast.info(
-          "Fiş fotoğrafı eklendi ancak tutar net okunamadı; tutarı elle girebilirsiniz.",
+          "Fiş eklendi ancak tutar net okunamadı; tutarı elle girebilirsiniz.",
         );
       }
     } catch {
       toast.error(
-        "Fiş taranırken bir sorun oluştu; fotoğraf eklendi, tutarı elle girebilirsiniz.",
+        "Fiş taranırken bir sorun oluştu; dosya eklendi, tutarı elle girebilirsiniz.",
       );
     } finally {
       setOcrScanning(false);
@@ -507,7 +509,7 @@ function QuickTransactionForm({
               <input
                 id="quick-ocr-scan"
                 type="file"
-                accept="image/jpeg,image/png,image/webp"
+                accept="image/jpeg,image/png,image/webp,application/pdf"
                 capture="environment"
                 className="sr-only"
                 disabled={ocrScanning}

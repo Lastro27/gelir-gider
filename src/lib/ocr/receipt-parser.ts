@@ -3,6 +3,7 @@ export interface ParsedReceiptResult {
   dateTimeLocal: string | null;
   recipientName: string | null;
   suggestedCategoryId: string | null;
+  description?: string | null;
   rawText: string;
 }
 
