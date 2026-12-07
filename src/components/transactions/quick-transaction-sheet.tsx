@@ -4,15 +4,18 @@ import * as React from "react";
 import Link from "next/link";
 import {
   ArrowLeftRight,
+  Camera,
   ChevronDown,
   ChevronUp,
   Loader2,
   Paperclip,
   Plus,
+  Sparkles,
   TrendingDown,
   TrendingUp,
 } from "lucide-react";
 import { toast } from "sonner";
+import { scanReceiptImage } from "@/lib/ocr/scan-receipt";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -168,6 +171,8 @@ function QuickTransactionForm({
   );
   const [selectedTagIds, setSelectedTagIds] = React.useState<string[]>([]);
   const [receiptFile, setReceiptFile] = React.useState<File | null>(null);
+  const [ocrScanning, setOcrScanning] = React.useState(false);
+  const [ocrProgress, setOcrProgress] = React.useState(0);
   const [submitting, setSubmitting] = React.useState(false);
 
   const filteredCategories = React.useMemo(
@@ -212,6 +217,68 @@ function QuickTransactionForm({
         ? prev.filter((id) => id !== tagId)
         : [...prev, tagId],
     );
+  }
+
+  async function handleReceiptScan(file: File | null) {
+    if (!file) return;
+    const allowedImages = ["image/jpeg", "image/png", "image/webp"];
+    if (!allowedImages.includes(file.type)) {
+      if (file.type === "application/pdf") {
+        setReceiptFile(file);
+        toast.info(
+          "PDF eklendi. Otomatik tutar okuma yalnızca JPG, PNG veya WEBP fotoğraflarda çalışır.",
+        );
+      } else {
+        toast.error("Yalnızca JPG, PNG veya WEBP fiş fotoğrafları taranabilir.");
+      }
+      return;
+    }
+
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error("Fiş dosyası en fazla 5 MB olabilir.");
+      return;
+    }
+
+    setReceiptFile(file);
+    setOcrScanning(true);
+    setOcrProgress(0);
+
+    try {
+      const expenseCats = categories.filter((c) => c.type === "expense");
+      const parsed = await scanReceiptImage(file, expenseCats, setOcrProgress);
+
+      if (parsed.amountText) {
+        setAmount(parsed.amountText);
+      }
+      if (parsed.suggestedCategoryId) {
+        setCategoryOverride(parsed.suggestedCategoryId);
+      }
+      if (parsed.recipientName && !recipientName) {
+        setRecipientName(parsed.recipientName);
+      }
+      if (parsed.dateTimeLocal) {
+        setDateTimeLocal(parsed.dateTimeLocal);
+      }
+      if (parsed.recipientName || parsed.dateTimeLocal) {
+        setShowDetails(true);
+      }
+
+      if (parsed.amountText) {
+        const parts = [`₺${parsed.amountText}`];
+        if (parsed.recipientName) parts.push(parsed.recipientName);
+        toast.success(`Fiş okundu: ${parts.join(" • ")}`);
+      } else {
+        toast.info(
+          "Fiş fotoğrafı eklendi ancak tutar net okunamadı; tutarı elle girebilirsiniz.",
+        );
+      }
+    } catch {
+      toast.error(
+        "Fiş taranırken bir sorun oluştu; fotoğraf eklendi, tutarı elle girebilirsiniz.",
+      );
+    } finally {
+      setOcrScanning(false);
+    }
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -410,12 +477,49 @@ function QuickTransactionForm({
       </div>
 
       <div className="rounded-2xl border border-[var(--border)] bg-[var(--secondary)]/40 p-4">
-        <Label
-          htmlFor="quick-amount"
-          className="text-xs font-medium text-[var(--muted-foreground)]"
-        >
-          Tutar
-        </Label>
+        <div className="flex items-center justify-between gap-2">
+          <Label
+            htmlFor="quick-amount"
+            className="text-xs font-medium text-[var(--muted-foreground)]"
+          >
+            Tutar
+          </Label>
+          {mode === "expense" && (
+            <label
+              htmlFor="quick-ocr-scan"
+              className={cn(
+                "inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 py-1 text-xs font-medium text-[var(--primary)] shadow-2xs transition-colors hover:bg-[var(--secondary)]",
+                ocrScanning && "pointer-events-none opacity-60",
+              )}
+            >
+              {ocrScanning ? (
+                <>
+                  <Loader2 className="size-3.5 animate-spin" />
+                  <span>Okunuyor %{ocrProgress}</span>
+                </>
+              ) : (
+                <>
+                  <Camera className="size-3.5" />
+                  <Sparkles className="size-3" />
+                  <span>Fiş Tara</span>
+                </>
+              )}
+              <input
+                id="quick-ocr-scan"
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                capture="environment"
+                className="sr-only"
+                disabled={ocrScanning}
+                onChange={(e) => {
+                  const f = e.target.files?.[0] ?? null;
+                  e.target.value = "";
+                  void handleReceiptScan(f);
+                }}
+              />
+            </label>
+          )}
+        </div>
         <div className="mt-1 flex items-baseline gap-2">
           <span className="text-2xl font-bold text-[var(--muted-foreground)]">
             ₺
