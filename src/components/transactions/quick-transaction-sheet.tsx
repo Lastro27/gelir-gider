@@ -8,6 +8,8 @@ import {
   ChevronDown,
   ChevronUp,
   Loader2,
+  Mic,
+  MicOff,
   Paperclip,
   Plus,
   Sparkles,
@@ -173,6 +175,9 @@ function QuickTransactionForm({
   const [receiptFile, setReceiptFile] = React.useState<File | null>(null);
   const [ocrScanning, setOcrScanning] = React.useState(false);
   const [ocrProgress, setOcrProgress] = React.useState(0);
+  const [nlText, setNlText] = React.useState("");
+  const [nlParsing, setNlParsing] = React.useState(false);
+  const [isListening, setIsListening] = React.useState(false);
   const [submitting, setSubmitting] = React.useState(false);
 
   const filteredCategories = React.useMemo(
@@ -217,6 +222,118 @@ function QuickTransactionForm({
         ? prev.filter((id) => id !== tagId)
         : [...prev, tagId],
     );
+  }
+
+  async function handleNaturalLanguageParse(textToParse?: string) {
+    const query = (textToParse ?? nlText).trim();
+    if (query.length < 2) {
+      toast.error("Lütfen bir işlem cümlesi yazın veya söyleyin.");
+      return;
+    }
+
+    setNlParsing(true);
+    try {
+      const response = await fetch("/api/ai/parse-entry", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          text: query,
+          accounts: activeAccounts.map((a) => ({
+            id: a.id,
+            name: a.name,
+            account_type: a.account_type,
+            currency: a.currency,
+          })),
+          categories: categories.map((c) => ({
+            id: c.id,
+            name: c.name,
+            type: c.type,
+          })),
+        }),
+      });
+
+      const json = (await response.json()) as {
+        ok: boolean;
+        error?: string;
+        data?: {
+          mode: EntryMode;
+          amountText: string | null;
+          accountId: string | null;
+          toAccountId: string | null;
+          categoryId: string | null;
+          recipientName: string | null;
+          description: string | null;
+          dateTimeLocal: string;
+        };
+      };
+
+      if (!response.ok || !json.ok || !json.data) {
+        toast.error(json.error ?? "Cümle ayrıştırılamadı.");
+        return;
+      }
+
+      const d = json.data;
+      setMode(d.mode);
+      if (d.amountText) setAmount(d.amountText);
+      if (d.accountId) setAccountId(d.accountId);
+      if (d.toAccountId) setToAccountId(d.toAccountId);
+      if (d.categoryId) setCategoryOverride(d.categoryId);
+      if (d.recipientName) setRecipientName(d.recipientName);
+      if (d.description) setDescription(d.description);
+      if (d.dateTimeLocal) setDateTimeLocal(d.dateTimeLocal);
+      if (d.recipientName || d.description) setShowDetails(true);
+
+      toast.success("İşlem bilgileri yapay zekâ ile dolduruldu.");
+    } catch {
+      toast.error("Bağlantı hatası nedeniyle cümle çözümlenemedi.");
+    } finally {
+      setNlParsing(false);
+    }
+  }
+
+  function handleVoiceInput() {
+    type SpeechRecognitionCtor = new () => {
+      lang: string;
+      interimResults: boolean;
+      maxAlternatives: number;
+      onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+      onerror: (() => void) | null;
+      onend: (() => void) | null;
+      start: () => void;
+    };
+
+    const win = window as unknown as {
+      SpeechRecognition?: SpeechRecognitionCtor;
+      webkitSpeechRecognition?: SpeechRecognitionCtor;
+    };
+
+    const Recognition = win.SpeechRecognition ?? win.webkitSpeechRecognition;
+    if (!Recognition) {
+      toast.error("Tarayıcınız sesle yazmayı desteklemiyor. Metin yazarak deneyebilirsiniz.");
+      return;
+    }
+
+    const recognition = new Recognition();
+    recognition.lang = "tr-TR";
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
+
+    setIsListening(true);
+    recognition.onresult = (event) => {
+      const transcript = event.results[0]?.[0]?.transcript ?? "";
+      if (transcript) {
+        setNlText(transcript);
+        void handleNaturalLanguageParse(transcript);
+      }
+    };
+    recognition.onerror = () => {
+      setIsListening(false);
+      toast.error("Ses algılanamadı. Mikrofon iznini kontrol edin.");
+    };
+    recognition.onend = () => {
+      setIsListening(false);
+    };
+    recognition.start();
   }
 
   async function handleReceiptScan(file: File | null) {
@@ -436,6 +553,53 @@ function QuickTransactionForm({
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
+      {/* Doğal Dille / Sesle Hızlı Giriş */}
+      <div className="flex items-center gap-1.5 rounded-xl border border-blue-500/20 bg-blue-500/5 p-1.5">
+        <input
+          type="text"
+          value={nlText}
+          onChange={(e) => setNlText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              void handleNaturalLanguageParse();
+            }
+          }}
+          placeholder="Yaz veya söyle: Bugün Shell'den 1450 TL benzin..."
+          className="min-w-0 flex-1 bg-transparent px-2 text-xs outline-none placeholder:text-[var(--muted-foreground)]"
+        />
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="size-8 shrink-0"
+          aria-label={isListening ? "Dinleniyor" : "Sesle söyle"}
+          onClick={handleVoiceInput}
+          disabled={nlParsing || isListening}
+        >
+          {isListening ? (
+            <MicOff className="size-4 text-rose-600 animate-pulse" />
+          ) : (
+            <Mic className="size-4 text-[var(--primary)]" />
+          )}
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="secondary"
+          className="h-8 shrink-0 px-2.5 text-xs"
+          disabled={nlParsing}
+          onClick={() => void handleNaturalLanguageParse()}
+        >
+          {nlParsing ? (
+            <Loader2 className="size-3.5 animate-spin" />
+          ) : (
+            <Sparkles className="size-3.5 text-[var(--primary)]" />
+          )}
+          Doldur
+        </Button>
+      </div>
+
       <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-[var(--secondary)] p-1">
         <button
           type="button"

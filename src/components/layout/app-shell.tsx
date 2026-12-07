@@ -14,6 +14,7 @@ import {
   PieChart,
   Plus,
   Settings,
+  Sparkles,
   Wallet,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -35,6 +36,7 @@ const DESKTOP_NAV = [
   { href: "/butceler", label: "Bütçeler", icon: PieChart },
   { href: "/tekrarlayan", label: "Tekrarlayan", icon: CalendarClock },
   { href: "/raporlar", label: "Raporlar", icon: BarChart3 },
+  { href: "/asistan", label: "AI Asistan", icon: Sparkles },
   { href: "/ayarlar", label: "Ayarlar", icon: Settings },
 ] as const;
 
@@ -49,6 +51,7 @@ const MOBILE_QUICK_LINKS = [
   { href: "/hesaplar", label: "Hesaplar" },
   { href: "/butceler", label: "Bütçeler" },
   { href: "/tekrarlayan", label: "Tekrarlayan" },
+  { href: "/asistan", label: "AI Asistan" },
 ] as const;
 
 export function AppShell({
