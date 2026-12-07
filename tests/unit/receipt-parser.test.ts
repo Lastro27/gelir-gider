@@ -59,4 +59,22 @@ describe("Türkçe Fiş OCR Ayrıştırıcısı", () => {
     expect(res.amountText).toBe("325,50");
     expect(res.suggestedCategoryId).toBe("cat-food");
   });
+
+  it("COFFY gibi kahve/gıda fişlerinde tarih/saat ayrı satırda olsa bile Yemek kategorisini ve tutarı yakalar", () => {
+    const ocrText = `
+      COFFY
+      MONAY GIDA SAN.VE TİC.LTD.ŞTİ.
+      TARİH : 03/09/2024
+      SAAT : 15:43:56
+      KISIM %1 %01 *450,00
+      TOPKDV *4,46
+      TOPLAM *450,00
+      NAKİT *450,00
+    `;
+    const res = parseTurkishReceiptText(ocrText, categories);
+    expect(res.recipientName).toBe("COFFY");
+    expect(res.dateTimeLocal).toBe("2024-09-03T15:43");
+    expect(res.amountText).toBe("450,00");
+    expect(res.suggestedCategoryId).toBe("cat-food");
+  });
 });

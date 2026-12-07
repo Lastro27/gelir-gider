@@ -17,8 +17,9 @@ const TOTAL_LINE_REGEX =
 
 const PRIORITY_TOTAL_REGEX = /\b(GENEL\s*TOPLAM|TOPLAM|ÖDENECEK|ODENECEK)\b/i;
 
-const DATE_REGEX = /\b(0?[1-9]|[12]\d|3[01])[./-](0?[1-9]|1[0-2])[./-](20\d{2})\b/;
-const TIME_REGEX = /\b([01]?\d|2[0-3]):([0-5]\d)\b/;
+const DATE_REGEX =
+  /\b(0?[1-9]|[12]\d|3[01])\s*[./-]\s*(0?[1-9]|1[0-2])\s*[./-]\s*(20\d{2})\b/;
+const TIME_REGEX = /\b([01]?\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?\b/;
 
 const SKIP_MERCHANT_LINE_REGEX =
   /\b(HOŞGELDİNİZ|HOSGELDINIZ|BİLGİ\s*FİŞİ|BILGI\s*FISI|MALİ\s*DEĞERİ|VERGİ\s*DAİRESİ|VERGI\s*DAIRESI|V\.?D\.?|VKN|TCKN|MERSİS|MERSIS|TARİH|TARIH|SAAT|FİŞ\s*NO|FIS\s*NO|FATURA|BELGE\s*NO|TEL|FAX|E-ARŞİV|E-ARSIV|TEŞEKKÜR)\b/i;
@@ -32,7 +33,7 @@ const CATEGORY_KEYWORDS: Array<{ categoryName: string; keywords: RegExp }> = [
   {
     categoryName: "Yemek",
     keywords:
-      /\b(RESTORAN|RESTAURANT|CAFE|KAFE|KAHVE|STARBUCKS|BURGER|PİZZA|PIZZA|DÖNER|DONER|KEBAP|LOKANTA|BÖREK|BOREK|FIRIN|PASTANE|YEMEKSEPETİ|GETİR\s*YEMEK)\b/i,
+      /\b(RESTORAN|RESTAURANT|CAFE|KAFE|KAHVE|COFFEE|COFFY|ESPRESSO|LATTE|STARBUCKS|BURGER|PİZZA|PIZZA|DÖNER|DONER|KEBAP|LOKANTA|BÖREK|BOREK|FIRIN|PASTANE|PASTA|TATLI|GIDA|YEMEKSEPETİ|GETİR\s*YEMEK)\b/i,
   },
   {
     categoryName: "Araç",
