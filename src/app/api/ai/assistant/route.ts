@@ -54,7 +54,7 @@ export async function POST(request: Request) {
       .join("\n\n");
 
     const response = await ai.models.generateContent({
-      model: "gemini-2.5-flash",
+      model: "gemini-3.5-flash-lite",
       contents: `Aşağıdaki sohbet geçmişindeki son soruyu yanıtla:\n\n${conversationText}`,
       config: {
         systemInstruction: `Sen Kasa Finans uygulamasının kişisel finans danışmanısın. Yalnızca Türkçe, net, somut ve rakamlara dayalı yanıt ver.

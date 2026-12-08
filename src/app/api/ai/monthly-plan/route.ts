@@ -28,7 +28,7 @@ export async function POST() {
     const ai = new GoogleGenAI({ apiKey });
 
     const response = await ai.models.generateContent({
-      model: "gemini-2.5-flash",
+      model: "gemini-3.5-flash-lite",
       contents: `Aşağıdaki finansal özete dayanarak kullanıcı için kişiselleştirilmiş aylık finansal karne ve somut tasarruf planı üret:\n${JSON.stringify(context, null, 2)}`,
       config: {
         responseMimeType: "application/json",

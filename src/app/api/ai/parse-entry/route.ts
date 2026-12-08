@@ -83,7 +83,7 @@ export async function POST(request: Request) {
   try {
     const ai = new GoogleGenAI({ apiKey });
     const response = await ai.models.generateContent({
-      model: "gemini-2.5-flash",
+      model: "gemini-3.5-flash-lite",
       contents: `Bugünün tarihi (Europe/Istanbul): ${todayStr}, saat: ${nowTimeStr}.
 Kullanıcının yazdığı/söylediği Türkçe finansal işlem cümlesi: "${parsedBody.data.text}"
 
