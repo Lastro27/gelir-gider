@@ -52,10 +52,12 @@ export async function proxy(request: NextRequest) {
   );
 
   if (!user && !isAuthPage && !isOpenRoute) {
+    const originalTarget = `${pathname}${request.nextUrl.search}`;
     const redirectUrl = request.nextUrl.clone();
     redirectUrl.pathname = "/giris";
-    if (pathname !== "/") {
-      redirectUrl.searchParams.set("redirect", pathname);
+    redirectUrl.search = "";
+    if (originalTarget !== "/") {
+      redirectUrl.searchParams.set("redirect", originalTarget);
     }
     const redirectResponse = NextResponse.redirect(redirectUrl);
     supabaseResponse.cookies.getAll().forEach((cookie) => {

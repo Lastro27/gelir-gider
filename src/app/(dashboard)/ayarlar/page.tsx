@@ -3,8 +3,16 @@ import { getAppBootstrapData } from "@/services/finance-data";
 
 export const dynamic = "force-dynamic";
 
-export default async function SettingsPage() {
-  const bootstrap = await getAppBootstrapData();
+export default async function SettingsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ davet?: string }>;
+}) {
+  const [params, bootstrap] = await Promise.all([
+    searchParams,
+    getAppBootstrapData(),
+  ]);
+  const initialInviteCode = params.davet?.trim().toUpperCase() ?? "";
 
   return (
     <SettingsView
@@ -18,6 +26,7 @@ export default async function SettingsPage() {
       sharedVaults={bootstrap.sharedVaults}
       myVaultMembers={bootstrap.myVaultMembers}
       myPendingInvites={bootstrap.myPendingInvites}
+      initialInviteCode={initialInviteCode}
       vapidPublicKey={process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? ""}
     />
   );

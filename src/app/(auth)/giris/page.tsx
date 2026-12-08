@@ -21,6 +21,12 @@ type LoginValues = z.infer<typeof loginSchema>;
 function LoginFormInner() {
   const searchParams = useSearchParams();
   const oauthError = searchParams.get("error");
+  const rawRedirect = searchParams.get("redirect") ?? "/";
+  const safeRedirect =
+    rawRedirect.startsWith("/") && !rawRedirect.startsWith("//")
+      ? rawRedirect
+      : "/";
+  const isInviteFlow = safeRedirect.includes("davet=");
   const [oauthLoading, setOauthLoading] = React.useState(false);
 
   const form = useForm<LoginValues>({
@@ -35,7 +41,10 @@ function LoginFormInner() {
   }, [oauthError]);
 
   async function onSubmit(values: LoginValues) {
-    const result = await signInWithEmailAction(values);
+    const result = await signInWithEmailAction({
+      ...values,
+      redirectTo: safeRedirect,
+    });
     if (result?.error) {
       toast.error(result.error);
     }
@@ -44,6 +53,9 @@ function LoginFormInner() {
   async function handleGoogleLogin() {
     setOauthLoading(true);
     try {
+      if (safeRedirect !== "/") {
+        document.cookie = `kasa_post_auth_redirect=${encodeURIComponent(safeRedirect)}; Path=/; Max-Age=600; SameSite=Lax`;
+      }
       const supabase = createClient();
       const { error } = await supabase.auth.signInWithOAuth({
         provider: "google",
@@ -70,6 +82,12 @@ function LoginFormInner() {
         <CardDescription>
           Finansal hareketlerinizi görüntülemek için oturum açın.
         </CardDescription>
+        {isInviteFlow && (
+          <p className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300">
+            Ortak Aile Kasası davetine katılmak için önce hesabınıza giriş yapın;
+            ardından davet kodunuz otomatik doldurulacaktır.
+          </p>
+        )}
       </CardHeader>
       <CardContent className="space-y-4">
         <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">

@@ -8,7 +8,10 @@ import {
   Bell,
   Copy,
   Download,
+  Link2,
   Loader2,
+  Mail,
+  MessageCircle,
   Plus,
   ShieldAlert,
   Tag,
@@ -17,6 +20,11 @@ import {
   UserPlus,
   Users,
 } from "lucide-react";
+import {
+  buildGmailComposeUrl,
+  buildInviteUrl,
+  buildWhatsAppShareUrl,
+} from "@/lib/household/invite-share";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -92,6 +100,7 @@ export function SettingsView({
   sharedVaults,
   myVaultMembers,
   myPendingInvites,
+  initialInviteCode = "",
   vapidPublicKey,
 }: {
   userId: string;
@@ -104,6 +113,7 @@ export function SettingsView({
   sharedVaults: SharedVaultRow[];
   myVaultMembers: VaultMemberRow[];
   myPendingInvites: HouseholdInviteRow[];
+  initialInviteCode?: string;
   vapidPublicKey: string;
 }) {
   const { setTheme } = useTheme();
@@ -112,7 +122,7 @@ export function SettingsView({
   // Ortak aile kasası
   const [inviteEmail, setInviteEmail] = React.useState("");
   const [creatingInvite, setCreatingInvite] = React.useState(false);
-  const [joinCode, setJoinCode] = React.useState("");
+  const [joinCode, setJoinCode] = React.useState(initialInviteCode);
   const [joiningVault, setJoiningVault] = React.useState(false);
   const [householdBusyId, setHouseholdBusyId] = React.useState<string | null>(null);
 
@@ -288,7 +298,9 @@ export function SettingsView({
         return;
       }
       setInviteEmail("");
-      toast.success(`Davet kodu oluşturuldu: ${res.data.invite.invite_code}`);
+      toast.success(
+        `Davet kodu oluşturuldu: ${res.data.invite.invite_code}. Aşağıdan Gmail veya linkle gönderebilirsiniz.`,
+      );
       router.refresh();
     } finally {
       setCreatingInvite(false);
@@ -302,6 +314,37 @@ export function SettingsView({
     } catch {
       toast.info(`Davet kodunuz: ${code}`);
     }
+  }
+
+  async function handleCopyInviteLink(code: string) {
+    const inviteUrl = buildInviteUrl(window.location.origin, code);
+    try {
+      await navigator.clipboard.writeText(inviteUrl);
+      toast.success("Davet bağlantısı panoya kopyalandı.");
+    } catch {
+      toast.info(inviteUrl);
+    }
+  }
+
+  function handleOpenGmailShare(inv: HouseholdInviteRow) {
+    const inviteUrl = buildInviteUrl(window.location.origin, inv.invite_code);
+    const gmailUrl = buildGmailComposeUrl({
+      toEmail: inv.invited_email,
+      inviterName: profile.full_name || email,
+      inviteCode: inv.invite_code,
+      inviteUrl,
+    });
+    window.open(gmailUrl, "_blank", "noopener,noreferrer");
+  }
+
+  function handleOpenWhatsAppShare(inv: HouseholdInviteRow) {
+    const inviteUrl = buildInviteUrl(window.location.origin, inv.invite_code);
+    const waUrl = buildWhatsAppShareUrl({
+      inviterName: profile.full_name || email,
+      inviteCode: inv.invite_code,
+      inviteUrl,
+    });
+    window.open(waUrl, "_blank", "noopener,noreferrer");
   }
 
   async function handleRevokeInvite(inviteId: string) {
@@ -565,28 +608,19 @@ export function SettingsView({
                   {myPendingInvites.map((inv) => (
                     <div
                       key={inv.id}
-                      className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--secondary)]/30 px-3 py-2 text-xs"
+                      className="space-y-2.5 rounded-lg border border-[var(--border)] bg-[var(--secondary)]/30 p-3 text-xs"
                     >
-                      <div className="min-w-0">
-                        <p className="font-mono text-sm font-bold tracking-wider">
-                          {inv.invite_code}
-                        </p>
-                        {inv.invited_email && (
-                          <p className="truncate text-[var(--muted-foreground)]">
-                            Özel: {inv.invited_email}
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="font-mono text-sm font-bold tracking-wider">
+                            {inv.invite_code}
                           </p>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-1">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={() => handleCopyInviteCode(inv.invite_code)}
-                        >
-                          <Copy className="size-3.5" />
-                          Kopyala
-                        </Button>
+                          {inv.invited_email && (
+                            <p className="truncate text-[var(--muted-foreground)]">
+                              Özel: {inv.invited_email}
+                            </p>
+                          )}
+                        </div>
                         <Button
                           type="button"
                           variant="ghost"
@@ -596,6 +630,44 @@ export function SettingsView({
                           onClick={() => handleRevokeInvite(inv.id)}
                         >
                           <Trash2 className="size-3.5 text-rose-500" />
+                        </Button>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        <Button
+                          type="button"
+                          variant="default"
+                          size="sm"
+                          onClick={() => handleOpenGmailShare(inv)}
+                        >
+                          <Mail className="size-3.5" />
+                          Gmail ile Gönder
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => handleOpenWhatsAppShare(inv)}
+                        >
+                          <MessageCircle className="size-3.5" />
+                          WhatsApp
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => handleCopyInviteLink(inv.invite_code)}
+                        >
+                          <Link2 className="size-3.5" />
+                          Linki Kopyala
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => handleCopyInviteCode(inv.invite_code)}
+                        >
+                          <Copy className="size-3.5" />
+                          Kodu Kopyala
                         </Button>
                       </div>
                     </div>
@@ -612,6 +684,12 @@ export function SettingsView({
                   Eşinizin sizinle paylaştığı <span className="font-mono font-semibold">KASA-XXXXXX</span> kodunu buraya girin.
                 </p>
               </div>
+              {initialInviteCode && (
+                <p className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300">
+                  Davet bağlantısıyla geldiniz — kod otomatik dolduruldu,{" "}
+                  <strong>Katıl</strong> butonuna tıklayın.
+                </p>
+              )}
               <form onSubmit={handleJoinVault} className="flex flex-wrap gap-2">
                 <Input
                   value={joinCode}

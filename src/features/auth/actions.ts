@@ -13,6 +13,7 @@ export interface AuthActionResult {
 export async function signInWithEmailAction(formData: {
   email: string;
   password: string;
+  redirectTo?: string;
 }): Promise<AuthActionResult> {
   const supabase = await createClient();
   const { error } = await supabase.auth.signInWithPassword({
@@ -32,8 +33,12 @@ export async function signInWithEmailAction(formData: {
     return { error: "Giriş yapılırken bir sorun oluştu. Lütfen tekrar deneyin." };
   }
 
+  const candidate = formData.redirectTo ?? "/";
+  const safeRedirect =
+    candidate.startsWith("/") && !candidate.startsWith("//") ? candidate : "/";
+
   revalidatePath("/", "layout");
-  redirect("/");
+  redirect(safeRedirect);
 }
 
 export async function signUpWithEmailAction(formData: {
