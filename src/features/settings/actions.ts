@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
+import { resolveVaultContext } from "@/services/finance-data";
 import { profileFormSchema, TRANSACTION_TYPES } from "@/lib/validations/schemas";
 import type { ActionResponse } from "@/features/accounts/actions";
 
@@ -92,10 +93,12 @@ export async function createCustomCategoryAction(
   } = await supabase.auth.getUser();
   if (!user) return { ok: false, error: "Oturum bulunamadı." };
 
+  const { vaultOwnerId } = await resolveVaultContext(supabase, user);
+
   const { data, error } = await supabase
     .from("categories")
     .insert({
-      user_id: user.id,
+      user_id: vaultOwnerId,
       name: parsed.data.name,
       type: parsed.data.type,
       color: parsed.data.color,
@@ -122,11 +125,13 @@ export async function deleteCustomCategoryAction(
   } = await supabase.auth.getUser();
   if (!user) return { ok: false, error: "Oturum bulunamadı." };
 
+  const { vaultOwnerId } = await resolveVaultContext(supabase, user);
+
   const { error } = await supabase
     .from("categories")
     .delete()
     .eq("id", categoryId)
-    .eq("user_id", user.id)
+    .eq("user_id", vaultOwnerId)
     .eq("is_system", false);
 
   if (error) {
@@ -157,10 +162,12 @@ export async function createTagAction(
   } = await supabase.auth.getUser();
   if (!user) return { ok: false, error: "Oturum bulunamadı." };
 
+  const { vaultOwnerId } = await resolveVaultContext(supabase, user);
+
   const { data, error } = await supabase
     .from("tags")
     .insert({
-      user_id: user.id,
+      user_id: vaultOwnerId,
       name: parsed.data.name,
       color: parsed.data.color,
     })
@@ -182,11 +189,13 @@ export async function deleteTagAction(tagId: string): Promise<ActionResponse> {
   } = await supabase.auth.getUser();
   if (!user) return { ok: false, error: "Oturum bulunamadı." };
 
+  const { vaultOwnerId } = await resolveVaultContext(supabase, user);
+
   const { error } = await supabase
     .from("tags")
     .delete()
     .eq("id", tagId)
-    .eq("user_id", user.id);
+    .eq("user_id", vaultOwnerId);
 
   if (error) return { ok: false, error: "Etiket silinemedi." };
   revalidatePath("/", "layout");
@@ -200,10 +209,12 @@ export async function markNotificationsReadAction(): Promise<ActionResponse> {
   } = await supabase.auth.getUser();
   if (!user) return { ok: false, error: "Oturum bulunamadı." };
 
+  const { vaultOwnerId } = await resolveVaultContext(supabase, user);
+
   await supabase
     .from("notifications")
     .update({ is_read: true, read_at: new Date().toISOString() })
-    .eq("user_id", user.id)
+    .eq("user_id", vaultOwnerId)
     .eq("is_read", false);
 
   revalidatePath("/", "layout");

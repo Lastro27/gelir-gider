@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import ExcelJS from "exceljs";
 import { createClient } from "@/lib/supabase/server";
+import { resolveVaultContext } from "@/services/finance-data";
 import {
   buildSafeCsvContent,
   sanitizeSpreadsheetCell,
@@ -41,28 +42,39 @@ export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const format = (searchParams.get("format") ?? "csv").toLowerCase();
 
-  const [profileRes, accountsRes, categoriesRes, txRes, trRes] =
+  const { data: profileData } = await supabase
+    .from("profiles")
+    .select("*")
+    .eq("id", user.id)
+    .single();
+  const { vaultOwnerId } = await resolveVaultContext(supabase, user, profileData);
+
+  const [accountsRes, categoriesRes, txRes, trRes] =
     await Promise.all([
-      supabase.from("profiles").select("*").eq("id", user.id).single(),
       supabase
         .from("accounts")
         .select("*")
-        .eq("user_id", user.id)
+        .eq("user_id", vaultOwnerId)
         .is("deleted_at", null),
-      supabase.from("categories").select("*"),
+      supabase
+        .from("categories")
+        .select("*")
+        .or(`is_system.eq.true,user_id.eq.${vaultOwnerId}`),
       supabase
         .from("transactions")
         .select("*")
-        .eq("user_id", user.id)
+        .eq("user_id", vaultOwnerId)
         .is("deleted_at", null)
         .order("transaction_date", { ascending: false }),
       supabase
         .from("transfers")
         .select("*")
-        .eq("user_id", user.id)
+        .eq("user_id", vaultOwnerId)
         .is("deleted_at", null)
         .order("transfer_date", { ascending: false }),
     ]);
+
+  const profileRes = { data: profileData };
 
   const tz = profileRes.data?.timezone || "Europe/Istanbul";
   const accountMap = new Map(

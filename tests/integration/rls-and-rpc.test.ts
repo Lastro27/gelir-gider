@@ -65,6 +65,9 @@ describe("Canlı Supabase RLS, Storage ve Atomik RPC İzolasyon Testleri", () =>
     await clientA.from("tags").delete().eq("user_id", userAId);
     await clientA.from("notifications").delete().eq("user_id", userAId);
     await clientA.from("accounts").delete().eq("user_id", userAId);
+    await clientA.from("household_members").delete().eq("owner_id", userAId);
+    await clientA.from("household_invites").delete().eq("owner_id", userAId);
+    await clientB.from("profiles").update({ active_vault_owner_id: null }).eq("id", userBId);
     if (customCatAId) {
       await clientA.from("categories").delete().eq("id", customCatAId);
     }
@@ -300,5 +303,117 @@ describe("Canlı Supabase RLS, Storage ve Atomik RPC İzolasyon Testleri", () =>
       p_cron_secret: CRON_SECRET,
     });
     expect(goodErr).toBeNull();
+  });
+
+  it("Ortak Aile Kasası yaşam döngüsü: davet kabulü, eş zamanlı erişim/yazma, fiş paylaşımı ve erişim kaldırma", async () => {
+    const inviteCode = `KASA-T${Date.now().toString(36).toUpperCase().slice(-5)}`;
+    const sharedReceiptPath = `${userAId}/rls-shared-b.png`;
+    let sharedTxId = "";
+    let inviteId = "";
+
+    try {
+      const { data: invite, error: invErr } = await clientA
+        .from("household_invites")
+        .insert({
+          owner_id: userAId,
+          invite_code: inviteCode,
+        })
+        .select("id")
+        .single();
+      expect(invErr).toBeNull();
+      inviteId = invite!.id;
+
+      const { data: acceptedOwnerId, error: accErr } = await clientB.rpc(
+        "accept_household_invite",
+        { p_code: inviteCode },
+      );
+      expect(accErr).toBeNull();
+      expect(acceptedOwnerId).toBe(userAId);
+
+      const { data: activeVault } = await clientB.rpc(
+        "get_active_vault_owner_id",
+      );
+      expect(activeVault).toBe(userAId);
+
+      const { data: vaultSummaries } = await clientB.rpc(
+        "get_account_summaries",
+      );
+      expect(vaultSummaries?.some((a) => a.id === bankAId)).toBe(true);
+
+      const { data: signedData, error: signedErr } = await clientB.storage
+        .from("receipts")
+        .createSignedUrl(receiptPathA, 60);
+      expect(signedErr).toBeNull();
+      expect(signedData?.signedUrl).toBeTruthy();
+
+      const { data: txByB, error: txByBErr } = await clientB
+        .from("transactions")
+        .insert({
+          user_id: userAId,
+          created_by_user_id: userBId,
+          created_by_name: "Eş B",
+          account_id: bankAId,
+          category_id: expenseCatId,
+          type: "expense",
+          amount: 55.25,
+          description: "Ortak Market",
+        })
+        .select("id")
+        .single();
+      expect(txByBErr).toBeNull();
+      sharedTxId = txByB!.id;
+
+      const pngBytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+      const { error: sharedUpErr } = await clientB.storage
+        .from("receipts")
+        .upload(sharedReceiptPath, pngBytes, {
+          contentType: "image/png",
+          upsert: true,
+        });
+      expect(sharedUpErr).toBeNull();
+
+      const { data: seenByA } = await clientA
+        .from("transactions")
+        .select("id, created_by_name")
+        .eq("id", sharedTxId)
+        .single();
+      expect(seenByA?.created_by_name).toBe("Eş B");
+
+      // Erişim kaldırılınca B tekrar izole edilmeli
+      const { error: remErr } = await clientA
+        .from("household_members")
+        .delete()
+        .eq("owner_id", userAId)
+        .eq("member_id", userBId);
+      expect(remErr).toBeNull();
+
+      const { data: resetVault } = await clientB.rpc(
+        "get_active_vault_owner_id",
+      );
+      expect(resetVault).toBe(userBId);
+
+      const { data: blockedAgain } = await clientB
+        .from("transactions")
+        .select("id")
+        .eq("id", txAId);
+      expect(blockedAgain).toEqual([]);
+    } finally {
+      await clientA.storage.from("receipts").remove([sharedReceiptPath]);
+      if (sharedTxId) {
+        await clientA.from("transactions").delete().eq("id", sharedTxId);
+      }
+      await clientA
+        .from("household_members")
+        .delete()
+        .eq("owner_id", userAId)
+        .eq("member_id", userBId);
+      if (inviteId) {
+        await clientA.from("household_invites").delete().eq("id", inviteId);
+      }
+      await clientB
+        .from("profiles")
+        .update({ active_vault_owner_id: null })
+        .eq("id", userBId);
+    }
   });
 });

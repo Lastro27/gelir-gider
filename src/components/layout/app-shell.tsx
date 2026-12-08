@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   ArrowLeftRight,
   BarChart3,
@@ -15,16 +15,26 @@ import {
   Plus,
   Settings,
   Sparkles,
+  Users,
   Wallet,
 } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { ThemeToggle } from "./theme-toggle";
 import { QuickTransactionSheet } from "@/components/transactions/quick-transaction-sheet";
 import { PwaRegistrar } from "@/components/pwa/pwa-registrar";
 import { InstallPwaBanner } from "@/components/pwa/install-pwa-banner";
 import { clearOfflineDraftsForUser } from "@/lib/pwa/offline-drafts";
 import { signOutAction } from "@/features/auth/actions";
+import { switchActiveVaultAction } from "@/features/household/actions";
 import { markNotificationsReadAction } from "@/features/settings/actions";
 import type { AppBootstrapData } from "@/services/finance-data";
 import { cn } from "@/lib/utils/cn";
@@ -62,8 +72,35 @@ export function AppShell({
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
+  const router = useRouter();
   const [quickOpen, setQuickOpen] = React.useState(false);
   const [notifOpen, setNotifOpen] = React.useState(false);
+  const [switchingVault, setSwitchingVault] = React.useState(false);
+
+  const hasHouseholdVaults =
+    bootstrap.sharedVaults.length > 0 || bootstrap.myVaultMembers.length > 0;
+
+  async function handleVaultSwitch(nextVaultOwnerId: string) {
+    if (nextVaultOwnerId === bootstrap.vaultOwnerId) return;
+    setSwitchingVault(true);
+    try {
+      const res = await switchActiveVaultAction(
+        nextVaultOwnerId === bootstrap.userId ? null : nextVaultOwnerId,
+      );
+      if (!res.ok) {
+        toast.error(res.error ?? "Aktif kasa değiştirilemedi.");
+        return;
+      }
+      toast.success(
+        nextVaultOwnerId === bootstrap.userId
+          ? "Kişisel Kasanıza geçildi."
+          : "Ortak Aile Kasasına geçildi.",
+      );
+      router.refresh();
+    } finally {
+      setSwitchingVault(false);
+    }
+  }
 
   async function handleSignOut() {
     await clearOfflineDraftsForUser(bootstrap.userId);
@@ -94,6 +131,36 @@ export function AppShell({
             </p>
           </div>
         </div>
+
+        {hasHouseholdVaults && (
+          <div className="border-b border-[var(--border)] px-3 py-2.5">
+            <p className="mb-1.5 flex items-center gap-1.5 px-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">
+              <Users className="size-3" />
+              Aktif Kasa
+            </p>
+            <Select
+              value={bootstrap.vaultOwnerId}
+              onValueChange={handleVaultSwitch}
+              disabled={switchingVault}
+            >
+              <SelectTrigger className="h-9 text-xs">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={bootstrap.userId}>
+                  {bootstrap.myVaultMembers.length > 0
+                    ? "Kasam (Ortak Paylaşımlı)"
+                    : "Kişisel Kasam"}
+                </SelectItem>
+                {bootstrap.sharedVaults.map((v) => (
+                  <SelectItem key={v.owner_id} value={v.owner_id}>
+                    {v.owner_name} Ortak Kasası
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        )}
 
         <nav className="flex-1 space-y-1 p-3">
           {DESKTOP_NAV.map((item) => {
@@ -144,14 +211,44 @@ export function AppShell({
       {/* Ana İçerik Kolonu */}
       <div className="lg:pl-64">
         <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-[var(--border)] bg-[var(--card)]/90 px-4 backdrop-blur-md lg:h-16 lg:px-8">
-          <div className="flex items-center gap-2.5 lg:hidden">
+          <div className="flex items-center gap-2 lg:hidden">
             <div className="flex size-8 items-center justify-center rounded-xl bg-[var(--primary)] text-white">
               <Wallet className="size-4" />
             </div>
             <span className="text-sm font-bold tracking-tight">Kasa Finans</span>
+            {hasHouseholdVaults && (
+              <Select
+                value={bootstrap.vaultOwnerId}
+                onValueChange={handleVaultSwitch}
+                disabled={switchingVault}
+              >
+                <SelectTrigger className="h-8 w-[140px] text-[11px]">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={bootstrap.userId}>Kişisel Kasam</SelectItem>
+                  {bootstrap.sharedVaults.map((v) => (
+                    <SelectItem key={v.owner_id} value={v.owner_id}>
+                      {v.owner_name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
           </div>
 
-          <div className="hidden items-center gap-2 lg:flex">
+          <div className="hidden items-center gap-2.5 lg:flex">
+            {(bootstrap.isSharedVault || bootstrap.myVaultMembers.length > 0) && (
+              <Badge
+                variant={bootstrap.isSharedVault ? "default" : "secondary"}
+                className="gap-1 text-[11px]"
+              >
+                <Users className="size-3" />
+                {bootstrap.isSharedVault
+                  ? bootstrap.activeVaultName
+                  : `Ortak Kasa (${bootstrap.myVaultMembers.length + 1} üye)`}
+              </Badge>
+            )}
             <span className="text-xs font-medium text-[var(--muted-foreground)]">
               Para Birimi: {bootstrap.profile.currency} • Mali Ay Başlangıcı:{" "}
               {bootstrap.profile.month_start_day}. gün
@@ -300,6 +397,7 @@ export function AppShell({
         open={quickOpen}
         onOpenChange={setQuickOpen}
         userId={bootstrap.userId}
+        vaultOwnerId={bootstrap.vaultOwnerId}
         accounts={bootstrap.accounts}
         categories={bootstrap.categories}
         tags={bootstrap.tags}

@@ -9,7 +9,7 @@ import {
 export const dynamic = "force-dynamic";
 
 export default async function BudgetsPage() {
-  const [{ supabase, user, profile }, bootstrap] = await Promise.all([
+  const [{ supabase, vaultOwnerId, profile }, bootstrap] = await Promise.all([
     getAuthenticatedContext(),
     getAppBootstrapData(),
   ]);
@@ -24,13 +24,13 @@ export default async function BudgetsPage() {
     supabase
       .from("budgets")
       .select("*")
-      .eq("user_id", user.id)
+      .eq("user_id", vaultOwnerId)
       .is("deleted_at", null)
       .eq("is_active", true),
     supabase
       .from("transactions")
       .select("*")
-      .eq("user_id", user.id)
+      .eq("user_id", vaultOwnerId)
       .is("deleted_at", null)
       .eq("type", "expense")
       .gte("transaction_date", period.startUtc.toISOString())

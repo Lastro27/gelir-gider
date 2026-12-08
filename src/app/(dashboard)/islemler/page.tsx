@@ -31,7 +31,7 @@ export default async function TransactionsPage({
   const page = Math.max(1, Number(params.page ?? "1") || 1);
   const pageSize = 25;
 
-  const [{ supabase, user, profile }, bootstrap] = await Promise.all([
+  const [{ supabase, vaultOwnerId, profile }, bootstrap] = await Promise.all([
     getAuthenticatedContext(),
     getAppBootstrapData(),
   ]);
@@ -45,21 +45,21 @@ export default async function TransactionsPage({
     supabase
       .from("transactions")
       .select("*")
-      .eq("user_id", user.id)
+      .eq("user_id", vaultOwnerId)
       .is("deleted_at", null)
       .order("transaction_date", { ascending: false })
       .limit(400),
     supabase
       .from("transfers")
       .select("*")
-      .eq("user_id", user.id)
+      .eq("user_id", vaultOwnerId)
       .is("deleted_at", null)
       .order("transfer_date", { ascending: false })
       .limit(150),
     supabase
       .from("transaction_tags")
       .select("transaction_id, tag_id")
-      .eq("user_id", user.id),
+      .eq("user_id", vaultOwnerId),
   ]);
 
   const accountMap = new Map(bootstrap.accounts.map((a) => [a.id, a]));
@@ -112,6 +112,7 @@ export default async function TransactionsPage({
       description: tx.description,
       notes: tx.notes,
       receiptPath: tx.receipt_path,
+      createdByName: tx.created_by_name,
       tagIds: tIds,
       tagNames: tIds.map((id) => tagMap.get(id)?.name ?? "").filter(Boolean),
     });
@@ -137,6 +138,7 @@ export default async function TransactionsPage({
       toAccountName: toAcc?.name ?? "Hedef",
       description: tr.description,
       notes: tr.notes,
+      createdByName: tr.created_by_name,
       tagIds: [],
       tagNames: [],
     });

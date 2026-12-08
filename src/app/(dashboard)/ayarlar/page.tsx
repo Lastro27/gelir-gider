@@ -8,10 +8,16 @@ export default async function SettingsPage() {
 
   return (
     <SettingsView
+      userId={bootstrap.userId}
+      vaultOwnerId={bootstrap.vaultOwnerId}
+      isSharedVault={bootstrap.isSharedVault}
       profile={bootstrap.profile}
       email={bootstrap.email}
       categories={bootstrap.categories}
       tags={bootstrap.tags}
+      sharedVaults={bootstrap.sharedVaults}
+      myVaultMembers={bootstrap.myVaultMembers}
+      myPendingInvites={bootstrap.myPendingInvites}
       vapidPublicKey={process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? ""}
     />
   );

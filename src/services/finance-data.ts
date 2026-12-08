@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { format } from "date-fns";
 import { toZonedTime } from "date-fns-tz";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import type { Database } from "@/types/database.types";
 import {
@@ -36,15 +37,74 @@ export type RecurringRuleRow =
   Database["public"]["Tables"]["recurring_rules"]["Row"];
 export type NotificationRow =
   Database["public"]["Tables"]["notifications"]["Row"];
+export type SharedVaultRow =
+  Database["public"]["Functions"]["get_my_shared_vaults"]["Returns"][number];
+export type VaultMemberRow =
+  Database["public"]["Functions"]["get_my_vault_members"]["Returns"][number];
+export type HouseholdInviteRow =
+  Database["public"]["Tables"]["household_invites"]["Row"];
+
+export interface VaultContext {
+  vaultOwnerId: string;
+  isSharedVault: boolean;
+  actorName: string;
+}
 
 export interface AppBootstrapData {
   userId: string;
+  vaultOwnerId: string;
+  isSharedVault: boolean;
+  activeVaultName: string;
   email: string;
   profile: ProfileRow;
   accounts: AccountSummaryRow[];
   categories: CategoryRow[];
   tags: TagRow[];
   unreadNotifications: NotificationRow[];
+  sharedVaults: SharedVaultRow[];
+  myVaultMembers: VaultMemberRow[];
+  myPendingInvites: HouseholdInviteRow[];
+}
+
+export async function resolveVaultContext(
+  supabase: SupabaseClient<Database>,
+  user: {
+    id: string;
+    email?: string | null;
+    user_metadata?: Record<string, unknown>;
+  },
+  existingProfile?: ProfileRow | null,
+): Promise<VaultContext> {
+  const [{ data: activeVaultData }, profileRow] = await Promise.all([
+    supabase.rpc("get_active_vault_owner_id"),
+    existingProfile
+      ? Promise.resolve(existingProfile)
+      : supabase
+          .from("profiles")
+          .select("*")
+          .eq("id", user.id)
+          .maybeSingle()
+          .then((res) => res.data),
+  ]);
+
+  const vaultOwnerId = activeVaultData ?? user.id;
+  const fallbackName =
+    typeof user.user_metadata?.full_name === "string"
+      ? user.user_metadata.full_name.trim()
+      : "";
+  const emailPrefix =
+    (user.email ?? profileRow?.email ?? "").split("@")[0]?.trim() || "";
+  const actorName =
+    profileRow?.full_name?.trim() ||
+    fallbackName ||
+    emailPrefix ||
+    "Kullanıcı";
+
+  return {
+    vaultOwnerId,
+    isSharedVault: vaultOwnerId !== user.id,
+    actorName,
+  };
 }
 
 export async function getAuthenticatedContext() {
@@ -86,11 +146,14 @@ export async function getAuthenticatedContext() {
     redirect("/giris");
   }
 
-  return { supabase, user, profile };
+  const vaultCtx = await resolveVaultContext(supabase, user, profile);
+
+  return { supabase, user, profile, ...vaultCtx };
 }
 
 export async function getAppBootstrapData(): Promise<AppBootstrapData> {
-  const { supabase, user, profile } = await getAuthenticatedContext();
+  const { supabase, user, profile, vaultOwnerId, isSharedVault } =
+    await getAuthenticatedContext();
 
   const todayInTz = format(
     toZonedTime(new Date(), profile.timezone || "Europe/Istanbul"),
@@ -99,32 +162,68 @@ export async function getAppBootstrapData(): Promise<AppBootstrapData> {
   // Bekleyen tekrarlayan kuralları oturum açılışında sessizce ve mükerrerliksiz çalıştır.
   await supabase.rpc("process_user_due_recurring", { p_as_of_date: todayInTz });
 
-  const [accountsRes, categoriesRes, tagsRes, notificationsRes] =
-    await Promise.all([
-      supabase.rpc("get_account_summaries"),
-      supabase
-        .from("categories")
-        .select("*")
-        .order("is_system", { ascending: false })
-        .order("name", { ascending: true }),
-      supabase.from("tags").select("*").order("name", { ascending: true }),
-      supabase
-        .from("notifications")
-        .select("*")
-        .eq("user_id", user.id)
-        .eq("is_read", false)
-        .order("created_at", { ascending: false })
-        .limit(20),
-    ]);
+  const nowIso = new Date().toISOString();
+  const [
+    accountsRes,
+    categoriesRes,
+    tagsRes,
+    notificationsRes,
+    sharedVaultsRes,
+    myVaultMembersRes,
+    pendingInvitesRes,
+  ] = await Promise.all([
+    supabase.rpc("get_account_summaries"),
+    supabase
+      .from("categories")
+      .select("*")
+      .or(`is_system.eq.true,user_id.eq.${vaultOwnerId}`)
+      .order("is_system", { ascending: false })
+      .order("name", { ascending: true }),
+    supabase
+      .from("tags")
+      .select("*")
+      .eq("user_id", vaultOwnerId)
+      .order("name", { ascending: true }),
+    supabase
+      .from("notifications")
+      .select("*")
+      .eq("user_id", vaultOwnerId)
+      .eq("is_read", false)
+      .order("created_at", { ascending: false })
+      .limit(20),
+    supabase.rpc("get_my_shared_vaults"),
+    supabase.rpc("get_my_vault_members"),
+    supabase
+      .from("household_invites")
+      .select("*")
+      .eq("owner_id", user.id)
+      .eq("status", "pending")
+      .gt("expires_at", nowIso)
+      .order("created_at", { ascending: false }),
+  ]);
+
+  const sharedVaults = sharedVaultsRes.data ?? [];
+  const activeSharedVault = sharedVaults.find(
+    (v) => v.owner_id === vaultOwnerId,
+  );
+  const activeVaultName = isSharedVault
+    ? `${activeSharedVault?.owner_name ?? "Ortak"} Kasası`
+    : "Kişisel Kasam";
 
   return {
     userId: user.id,
+    vaultOwnerId,
+    isSharedVault,
+    activeVaultName,
     email: user.email ?? profile.email ?? "",
     profile,
     accounts: accountsRes.data ?? [],
     categories: categoriesRes.data ?? [],
     tags: tagsRes.data ?? [],
     unreadNotifications: notificationsRes.data ?? [],
+    sharedVaults,
+    myVaultMembers: myVaultMembersRes.data ?? [],
+    myPendingInvites: pendingInvitesRes.data ?? [],
   };
 }
 
@@ -166,6 +265,7 @@ export interface DashboardPayload {
     currency: string;
     date: string;
     categoryColor?: string;
+    createdByName?: string | null;
   }>;
   upcomingPayments: Array<{
     ruleId: string;
@@ -183,7 +283,7 @@ export async function getDashboardData(options?: {
   periodOffset?: number;
   currency?: string;
 }): Promise<DashboardPayload> {
-  const { supabase, user, profile } = await getAuthenticatedContext();
+  const { supabase, profile, vaultOwnerId } = await getAuthenticatedContext();
   const tz = profile.timezone || "Europe/Istanbul";
   const monthStartDay = profile.month_start_day || 1;
   const now = new Date();
@@ -212,32 +312,35 @@ export async function getDashboardData(options?: {
       supabase
         .from("accounts")
         .select("*")
-        .eq("user_id", user.id)
+        .eq("user_id", vaultOwnerId)
         .is("deleted_at", null)
         .order("created_at", { ascending: true }),
-      supabase.from("categories").select("*"),
+      supabase
+        .from("categories")
+        .select("*")
+        .or(`is_system.eq.true,user_id.eq.${vaultOwnerId}`),
       supabase
         .from("transactions")
         .select("*")
-        .eq("user_id", user.id)
+        .eq("user_id", vaultOwnerId)
         .is("deleted_at", null)
         .order("transaction_date", { ascending: false }),
       supabase
         .from("transfers")
         .select("*")
-        .eq("user_id", user.id)
+        .eq("user_id", vaultOwnerId)
         .is("deleted_at", null)
         .order("transfer_date", { ascending: false }),
       supabase
         .from("budgets")
         .select("*")
-        .eq("user_id", user.id)
+        .eq("user_id", vaultOwnerId)
         .is("deleted_at", null)
         .eq("is_active", true),
       supabase
         .from("recurring_rules")
         .select("*")
-        .eq("user_id", user.id)
+        .eq("user_id", vaultOwnerId)
         .is("deleted_at", null)
         .eq("is_active", true),
     ]);
@@ -310,7 +413,7 @@ export async function getDashboardData(options?: {
     const alertsToInsert = budgetStatuses
       .filter((b) => b.level !== "normal")
       .map((b) => ({
-        user_id: user.id,
+        user_id: vaultOwnerId,
         type: (b.level === "exceeded"
           ? "budget_exceeded"
           : "budget_warning") as Database["public"]["Enums"]["notification_type"],
@@ -445,6 +548,7 @@ export async function getDashboardData(options?: {
           currency: t.currency,
           date: t.transaction_date,
           categoryColor: cat?.color ?? "#64748b",
+          createdByName: t.created_by_name ?? null,
         };
       }),
     ...transfers
@@ -462,6 +566,7 @@ export async function getDashboardData(options?: {
           amountMinor: parseDecimalToMinor(tr.amount).toString(),
           currency: tr.currency,
           date: tr.transfer_date,
+          createdByName: tr.created_by_name ?? null,
         };
       }),
   ]

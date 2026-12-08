@@ -103,6 +103,7 @@ export interface QuickTransactionSheetProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   userId: string;
+  vaultOwnerId?: string;
   accounts: AccountSummaryRow[];
   categories: CategoryRow[];
   tags: TagRow[];
@@ -113,6 +114,7 @@ export interface QuickTransactionSheetProps {
 function QuickTransactionForm({
   onClose,
   userId,
+  vaultOwnerId,
   activeAccounts,
   categories,
   tags,
@@ -121,13 +123,14 @@ function QuickTransactionForm({
 }: {
   onClose: () => void;
   userId: string;
+  vaultOwnerId: string;
   activeAccounts: AccountSummaryRow[];
   categories: CategoryRow[];
   tags: TagRow[];
   defaultMode: EntryMode;
   defaultToAccountId?: string;
 }) {
-  const prefsKey = `kasa:last-prefs:${userId}`;
+  const prefsKey = `kasa:last-prefs:${vaultOwnerId || userId}`;
   const initialPrefs = React.useMemo(() => readPrefs(prefsKey), [prefsKey]);
 
   const initialAccountId = React.useMemo(() => {
@@ -489,7 +492,8 @@ function QuickTransactionForm({
           return;
         }
         const ext = receiptFile.name.split(".").pop()?.toLowerCase() || "jpg";
-        const path = `${userId}/${crypto.randomUUID()}.${ext}`;
+        const targetVaultId = vaultOwnerId || userId;
+        const path = `${targetVaultId}/${crypto.randomUUID()}.${ext}`;
         const supabase = createClient();
         const { error: uploadError } = await supabase.storage
           .from("receipts")
@@ -929,12 +933,14 @@ export function QuickTransactionSheet({
   open,
   onOpenChange,
   userId,
+  vaultOwnerId,
   accounts,
   categories,
   tags,
   defaultMode = "expense",
   defaultToAccountId,
 }: QuickTransactionSheetProps) {
+  const effectiveVaultOwnerId = vaultOwnerId || userId;
   const isDesktop = useMediaQuery("(min-width: 768px)");
   const activeAccounts = React.useMemo(
     () => accounts.filter((a) => a.is_active),
@@ -943,9 +949,10 @@ export function QuickTransactionSheet({
 
   const formContent = open ? (
     <QuickTransactionForm
-      key={`${defaultMode}-${defaultToAccountId ?? "none"}`}
+      key={`${effectiveVaultOwnerId}-${defaultMode}-${defaultToAccountId ?? "none"}`}
       onClose={() => onOpenChange(false)}
       userId={userId}
+      vaultOwnerId={effectiveVaultOwnerId}
       activeAccounts={activeAccounts}
       categories={categories}
       tags={tags}

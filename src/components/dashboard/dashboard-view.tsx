@@ -620,7 +620,10 @@ export function DashboardView({
                           {item.title}
                         </p>
                         <p className="truncate text-xs text-[var(--muted-foreground)]">
-                          {item.subtitle} • {formatDateTR(item.date, tz)}
+                          {item.subtitle}
+                          {item.createdByName ? ` • ${item.createdByName}` : ""}
+                          {" • "}
+                          {formatDateTR(item.date, tz)}
                         </p>
                       </div>
                     </div>

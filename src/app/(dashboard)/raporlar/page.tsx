@@ -19,7 +19,7 @@ import { getAuthenticatedContext } from "@/services/finance-data";
 export const dynamic = "force-dynamic";
 
 export default async function ReportsPage() {
-  const { supabase, user, profile } = await getAuthenticatedContext();
+  const { supabase, vaultOwnerId, profile } = await getAuthenticatedContext();
   const tz = profile.timezone || "Europe/Istanbul";
   const monthStartDay = profile.month_start_day || 1;
   const currency = profile.currency || "TRY";
@@ -37,11 +37,14 @@ export default async function ReportsPage() {
     supabase
       .from("transactions")
       .select("*")
-      .eq("user_id", user.id)
+      .eq("user_id", vaultOwnerId)
       .eq("currency", currency)
       .is("deleted_at", null)
       .gte("transaction_date", earliestUtc.toISOString()),
-    supabase.from("categories").select("*"),
+    supabase
+      .from("categories")
+      .select("*")
+      .or(`is_system.eq.true,user_id.eq.${vaultOwnerId}`),
   ]);
 
   const transactions = txRes.data ?? [];

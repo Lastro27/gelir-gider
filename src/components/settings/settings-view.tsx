@@ -2,9 +2,11 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import {
   Bell,
+  Copy,
   Download,
   Loader2,
   Plus,
@@ -12,6 +14,8 @@ import {
   Tag,
   Trash2,
   User,
+  UserPlus,
+  Users,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -49,11 +53,21 @@ import {
   updateNotificationPreferencesAction,
   updateProfileAction,
 } from "@/features/settings/actions";
+import {
+  acceptHouseholdInviteAction,
+  createHouseholdInviteAction,
+  removeHouseholdMemberAction,
+  revokeHouseholdInviteAction,
+  switchActiveVaultAction,
+} from "@/features/household/actions";
 import { clearOfflineDraftsForUser } from "@/lib/pwa/offline-drafts";
 import type {
   CategoryRow,
+  HouseholdInviteRow,
   ProfileRow,
+  SharedVaultRow,
   TagRow,
+  VaultMemberRow,
 } from "@/services/finance-data";
 
 function urlBase64ToUint8Array(base64String: string) {
@@ -68,19 +82,39 @@ function urlBase64ToUint8Array(base64String: string) {
 }
 
 export function SettingsView({
+  userId,
+  vaultOwnerId,
+  isSharedVault,
   profile,
   email,
   categories,
   tags,
+  sharedVaults,
+  myVaultMembers,
+  myPendingInvites,
   vapidPublicKey,
 }: {
+  userId: string;
+  vaultOwnerId: string;
+  isSharedVault: boolean;
   profile: ProfileRow;
   email: string;
   categories: CategoryRow[];
   tags: TagRow[];
+  sharedVaults: SharedVaultRow[];
+  myVaultMembers: VaultMemberRow[];
+  myPendingInvites: HouseholdInviteRow[];
   vapidPublicKey: string;
 }) {
   const { setTheme } = useTheme();
+  const router = useRouter();
+
+  // Ortak aile kasası
+  const [inviteEmail, setInviteEmail] = React.useState("");
+  const [creatingInvite, setCreatingInvite] = React.useState(false);
+  const [joinCode, setJoinCode] = React.useState("");
+  const [joiningVault, setJoiningVault] = React.useState(false);
+  const [householdBusyId, setHouseholdBusyId] = React.useState<string | null>(null);
 
   // Profil form
   const [fullName, setFullName] = React.useState(profile.full_name ?? "");
@@ -244,6 +278,97 @@ export function SettingsView({
     }
   }
 
+  async function handleCreateInvite(e: React.FormEvent) {
+    e.preventDefault();
+    setCreatingInvite(true);
+    try {
+      const res = await createHouseholdInviteAction(inviteEmail || undefined);
+      if (!res.ok || !res.data) {
+        toast.error(res.error ?? "Davet kodu oluşturulamadı.");
+        return;
+      }
+      setInviteEmail("");
+      toast.success(`Davet kodu oluşturuldu: ${res.data.invite.invite_code}`);
+      router.refresh();
+    } finally {
+      setCreatingInvite(false);
+    }
+  }
+
+  async function handleCopyInviteCode(code: string) {
+    try {
+      await navigator.clipboard.writeText(code);
+      toast.success("Davet kodu panoya kopyalandı.");
+    } catch {
+      toast.info(`Davet kodunuz: ${code}`);
+    }
+  }
+
+  async function handleRevokeInvite(inviteId: string) {
+    setHouseholdBusyId(inviteId);
+    try {
+      const res = await revokeHouseholdInviteAction(inviteId);
+      if (!res.ok) {
+        toast.error(res.error ?? "Davet kodu iptal edilemedi.");
+        return;
+      }
+      toast.success("Davet kodu iptal edildi.");
+      router.refresh();
+    } finally {
+      setHouseholdBusyId(null);
+    }
+  }
+
+  async function handleJoinVault(e: React.FormEvent) {
+    e.preventDefault();
+    if (!joinCode.trim()) return;
+    setJoiningVault(true);
+    try {
+      const res = await acceptHouseholdInviteAction(joinCode);
+      if (!res.ok) {
+        toast.error(res.error ?? "Ortak kasaya katılım başarısız.");
+        return;
+      }
+      setJoinCode("");
+      toast.success("Ortak Aile Kasasına katıldınız ve aktif kasa olarak seçildi.");
+      router.refresh();
+    } finally {
+      setJoiningVault(false);
+    }
+  }
+
+  async function handleSwitchVault(targetOwnerId: string | null) {
+    setHouseholdBusyId(targetOwnerId ?? "personal");
+    try {
+      const res = await switchActiveVaultAction(targetOwnerId);
+      if (!res.ok) {
+        toast.error(res.error ?? "Aktif kasa değiştirilemedi.");
+        return;
+      }
+      toast.success(
+        targetOwnerId ? "Ortak kasaya geçildi." : "Kişisel kasanıza geçildi.",
+      );
+      router.refresh();
+    } finally {
+      setHouseholdBusyId(null);
+    }
+  }
+
+  async function handleRemoveMember(ownerId: string, memberId: string, isLeaving: boolean) {
+    setHouseholdBusyId(isLeaving ? ownerId : memberId);
+    try {
+      const res = await removeHouseholdMemberAction(ownerId, memberId);
+      if (!res.ok) {
+        toast.error(res.error ?? "Bağlantı kaldırılamadı.");
+        return;
+      }
+      toast.success(isLeaving ? "Ortak kasadan ayrıldınız." : "Üye erişimi kaldırıldı.");
+      router.refresh();
+    } finally {
+      setHouseholdBusyId(null);
+    }
+  }
+
   return (
     <div className="space-y-6">
       <div>
@@ -350,6 +475,237 @@ export function SettingsView({
               </Button>
             </div>
           </form>
+        </CardContent>
+      </Card>
+
+      {/* 1b. Ortak Aile Kasası */}
+      <Card id="ortak-kasa">
+        <CardHeader>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <CardTitle className="flex items-center gap-2">
+              <Users className="size-4" />
+              Ortak Aile Kasası (Eş / Aile Paylaşımı)
+            </CardTitle>
+            <Badge variant={isSharedVault ? "default" : "secondary"}>
+              {isSharedVault ? "Şu an Ortak Kasadasınız" : "Şu an Kişisel Kasadasınız"}
+            </Badge>
+          </div>
+          <CardDescription>
+            Eşiniz veya aile üyelerinizle farklı Google hesaplarıyla aynı gelir, gider,
+            hesap ve bütçe ekranını anlık olarak paylaşın.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-6">
+          {(sharedVaults.length > 0 || isSharedVault) && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--secondary)]/40 p-3">
+              <div className="text-xs">
+                <p className="font-semibold">Aktif Kasa Görünümü</p>
+                <p className="text-[var(--muted-foreground)]">
+                  İstediğiniz zaman kişisel kasanız ve ortak kasa arasında geçiş yapabilirsiniz.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={vaultOwnerId === userId ? "default" : "outline"}
+                  disabled={householdBusyId !== null}
+                  onClick={() => handleSwitchVault(null)}
+                >
+                  Kişisel Kasam
+                </Button>
+                {sharedVaults.map((vault) => (
+                  <Button
+                    key={vault.owner_id}
+                    type="button"
+                    size="sm"
+                    variant={vaultOwnerId === vault.owner_id ? "default" : "outline"}
+                    disabled={householdBusyId !== null}
+                    onClick={() => handleSwitchVault(vault.owner_id)}
+                  >
+                    {vault.owner_name} Kasası
+                  </Button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+            {/* Davet Oluştur */}
+            <div className="space-y-3 rounded-xl border border-[var(--border)] p-4">
+              <div>
+                <p className="text-sm font-semibold">Eşini / Aile Üyesini Davet Et</p>
+                <p className="text-xs text-[var(--muted-foreground)]">
+                  Tek kullanımlık davet kodu oluşturun (7 gün geçerlidir). Eşiniz bu kodu kendi hesabında girdiğinde kasanızı birlikte yönetirsiniz.
+                </p>
+              </div>
+              <form onSubmit={handleCreateInvite} className="flex flex-wrap gap-2">
+                <Input
+                  type="email"
+                  value={inviteEmail}
+                  onChange={(e) => setInviteEmail(e.target.value)}
+                  placeholder="Opsiyonel: eşinizin e-postası"
+                  className="flex-1 min-w-[180px]"
+                />
+                <Button type="submit" disabled={creatingInvite} size="sm">
+                  {creatingInvite ? (
+                    <Loader2 className="size-4 animate-spin" />
+                  ) : (
+                    <UserPlus className="size-4" />
+                  )}
+                  Davet Kodu Oluştur
+                </Button>
+              </form>
+
+              {myPendingInvites.length > 0 && (
+                <div className="space-y-2 pt-2">
+                  <p className="text-xs font-medium text-[var(--muted-foreground)]">
+                    Aktif Davet Kodları
+                  </p>
+                  {myPendingInvites.map((inv) => (
+                    <div
+                      key={inv.id}
+                      className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--secondary)]/30 px-3 py-2 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-mono text-sm font-bold tracking-wider">
+                          {inv.invite_code}
+                        </p>
+                        {inv.invited_email && (
+                          <p className="truncate text-[var(--muted-foreground)]">
+                            Özel: {inv.invited_email}
+                          </p>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => handleCopyInviteCode(inv.invite_code)}
+                        >
+                          <Copy className="size-3.5" />
+                          Kopyala
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          aria-label="Daveti iptal et"
+                          disabled={householdBusyId === inv.id}
+                          onClick={() => handleRevokeInvite(inv.id)}
+                        >
+                          <Trash2 className="size-3.5 text-rose-500" />
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Davet Koduyla Katıl */}
+            <div className="space-y-3 rounded-xl border border-[var(--border)] p-4">
+              <div>
+                <p className="text-sm font-semibold">Davet Koduyla Ortak Kasaya Katıl</p>
+                <p className="text-xs text-[var(--muted-foreground)]">
+                  Eşinizin sizinle paylaştığı <span className="font-mono font-semibold">KASA-XXXXXX</span> kodunu buraya girin.
+                </p>
+              </div>
+              <form onSubmit={handleJoinVault} className="flex flex-wrap gap-2">
+                <Input
+                  value={joinCode}
+                  onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
+                  placeholder="Örn: KASA-8F3K2P"
+                  className="flex-1 min-w-[160px] font-mono uppercase"
+                  required
+                />
+                <Button type="submit" disabled={joiningVault} size="sm">
+                  {joiningVault && <Loader2 className="size-4 animate-spin" />}
+                  Katıl
+                </Button>
+              </form>
+
+              {sharedVaults.length > 0 && (
+                <div className="space-y-2 pt-2">
+                  <p className="text-xs font-medium text-[var(--muted-foreground)]">
+                    Katıldığım Ortak Kasalar
+                  </p>
+                  {sharedVaults.map((vault) => (
+                    <div
+                      key={vault.owner_id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border)] px-3 py-2 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate font-semibold">{vault.owner_name}</p>
+                        {vault.owner_email && (
+                          <p className="truncate text-[var(--muted-foreground)]">
+                            {vault.owner_email}
+                          </p>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant={vaultOwnerId === vault.owner_id ? "default" : "outline"}
+                          disabled={householdBusyId !== null}
+                          onClick={() => handleSwitchVault(vault.owner_id)}
+                        >
+                          {vaultOwnerId === vault.owner_id ? "Aktif" : "Kasaya Geç"}
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="text-rose-600 hover:text-rose-700"
+                          disabled={householdBusyId === vault.owner_id}
+                          onClick={() => handleRemoveMember(vault.owner_id, userId, true)}
+                        >
+                          Ayrıl
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {myVaultMembers.length > 0 && (
+            <div className="space-y-2">
+              <p className="text-xs font-semibold text-[var(--muted-foreground)]">
+                Kasama Erişebilen Üyeler
+              </p>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {myVaultMembers.map((member) => (
+                  <div
+                    key={member.member_id}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border)] px-3 py-2.5 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate font-semibold">{member.member_name}</p>
+                      {member.member_email && (
+                        <p className="truncate text-[var(--muted-foreground)]">
+                          {member.member_email}
+                        </p>
+                      )}
+                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="text-rose-600 hover:text-rose-700"
+                      disabled={householdBusyId === member.member_id}
+                      onClick={() => handleRemoveMember(userId, member.member_id, false)}
+                    >
+                      Erişimi Kaldır
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </CardContent>
       </Card>
 

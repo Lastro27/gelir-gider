@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
+import { resolveVaultContext } from "@/services/finance-data";
 import {
   accountFormSchema,
   transferFormSchema,
@@ -45,6 +46,8 @@ export async function createAccountAction(
     return { ok: false, error: "Oturum bulunamadı." };
   }
 
+  const { vaultOwnerId } = await resolveVaultContext(supabase, user);
+
   const values = parsed.data;
   let openingBalanceNum = Number(values.opening_balance);
   // Kredi kartında kullanıcı pozitif borç tutarı girerse negatif bakiye olarak saklanır.
@@ -58,7 +61,7 @@ export async function createAccountAction(
   const { data, error } = await supabase
     .from("accounts")
     .insert({
-      user_id: user.id,
+      user_id: vaultOwnerId,
       name: values.name,
       account_type: values.account_type,
       bank_name: values.bank_name || null,
@@ -97,6 +100,8 @@ export async function updateAccountAction(
   } = await supabase.auth.getUser();
   if (!user) return { ok: false, error: "Oturum bulunamadı." };
 
+  const { vaultOwnerId } = await resolveVaultContext(supabase, user);
+
   const values = parsed.data;
   let openingBalanceNum = Number(values.opening_balance);
   if (values.account_type === "credit_card") {
@@ -118,7 +123,7 @@ export async function updateAccountAction(
       icon: values.icon,
     })
     .eq("id", accountId)
-    .eq("user_id", user.id)
+    .eq("user_id", vaultOwnerId)
     .is("deleted_at", null);
 
   if (error) {
@@ -139,11 +144,13 @@ export async function toggleAccountActiveAction(
   } = await supabase.auth.getUser();
   if (!user) return { ok: false, error: "Oturum bulunamadı." };
 
+  const { vaultOwnerId } = await resolveVaultContext(supabase, user);
+
   const { error } = await supabase
     .from("accounts")
     .update({ is_active: isActive })
     .eq("id", accountId)
-    .eq("user_id", user.id)
+    .eq("user_id", vaultOwnerId)
     .is("deleted_at", null);
 
   if (error) return { ok: false, error: "Hesap durumu güncellenemedi." };
@@ -160,11 +167,13 @@ export async function softDeleteAccountAction(
   } = await supabase.auth.getUser();
   if (!user) return { ok: false, error: "Oturum bulunamadı." };
 
+  const { vaultOwnerId } = await resolveVaultContext(supabase, user);
+
   const { error } = await supabase
     .from("accounts")
     .update({ deleted_at: new Date().toISOString(), is_active: false })
     .eq("id", accountId)
-    .eq("user_id", user.id)
+    .eq("user_id", vaultOwnerId)
     .is("deleted_at", null);
 
   if (error) return { ok: false, error: "Hesap silinemedi." };
@@ -226,11 +235,13 @@ export async function softDeleteTransferAction(
   } = await supabase.auth.getUser();
   if (!user) return { ok: false, error: "Oturum bulunamadı." };
 
+  const { vaultOwnerId } = await resolveVaultContext(supabase, user);
+
   const { error } = await supabase
     .from("transfers")
     .update({ deleted_at: new Date().toISOString() })
     .eq("id", transferId)
-    .eq("user_id", user.id)
+    .eq("user_id", vaultOwnerId)
     .is("deleted_at", null);
 
   if (error) return { ok: false, error: "Transfer kaydı silinemedi." };

@@ -83,6 +83,7 @@ export interface LedgerEntryItem {
   description?: string | null;
   notes?: string | null;
   receiptPath?: string | null;
+  createdByName?: string | null;
   tagIds: string[];
   tagNames: string[];
 }
@@ -507,6 +508,7 @@ export function TransactionsView({
                               ? `${item.accountName} → ${item.toAccountName}`
                               : item.accountName}
                             {item.paymentMethod ? ` • ${item.paymentMethod}` : ""}
+                            {item.createdByName ? ` • Ekleyen: ${item.createdByName}` : ""}
                             {" • "}
                             {formatDateTimeTR(item.date, timezone)}
                           </p>

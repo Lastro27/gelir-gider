@@ -7,21 +7,21 @@ import { getAuthenticatedContext } from "@/services/finance-data";
 export const dynamic = "force-dynamic";
 
 export default async function AccountsPage() {
-  const { supabase, user, profile } = await getAuthenticatedContext();
+  const { supabase, vaultOwnerId, profile } = await getAuthenticatedContext();
 
   const [summariesRes, txRes, trRes] = await Promise.all([
     supabase.rpc("get_account_summaries"),
     supabase
       .from("transactions")
       .select("id, account_id, type, amount, currency, transaction_date, recipient_name, description")
-      .eq("user_id", user.id)
+      .eq("user_id", vaultOwnerId)
       .is("deleted_at", null)
       .order("transaction_date", { ascending: false })
       .limit(30),
     supabase
       .from("transfers")
       .select("id, from_account_id, to_account_id, amount, currency, transfer_date, description")
-      .eq("user_id", user.id)
+      .eq("user_id", vaultOwnerId)
       .is("deleted_at", null)
       .order("transfer_date", { ascending: false })
       .limit(20),

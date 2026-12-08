@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
+import { resolveVaultContext } from "@/services/finance-data";
 import { transactionFormSchema } from "@/lib/validations/schemas";
 import type { ActionResponse } from "@/features/accounts/actions";
 
@@ -30,6 +31,7 @@ export async function createTransactionAction(
   } = await supabase.auth.getUser();
   if (!user) return { ok: false, error: "Oturum bulunamadı." };
 
+  const { vaultOwnerId, actorName } = await resolveVaultContext(supabase, user);
   const values = parsed.data;
 
   // Idempotency kontrolü (çevrimdışı senkronizasyon ve çift tıklama koruması)
@@ -37,7 +39,7 @@ export async function createTransactionAction(
     const { data: existing } = await supabase
       .from("transactions")
       .select("id")
-      .eq("user_id", user.id)
+      .eq("user_id", vaultOwnerId)
       .eq("idempotency_key", values.idempotency_key)
       .is("deleted_at", null)
       .maybeSingle();
@@ -47,10 +49,10 @@ export async function createTransactionAction(
     }
   }
 
-  // Güvenlik: receipt_path yalnızca kullanıcının kendi klasöründe olabilir
+  // Güvenlik: receipt_path yalnızca aktif kasa sahibinin klasöründe olabilir
   if (
     values.receipt_path &&
-    !values.receipt_path.startsWith(`${user.id}/`)
+    !values.receipt_path.startsWith(`${vaultOwnerId}/`)
   ) {
     return { ok: false, error: "Geçersiz fiş dosya yolu." };
   }
@@ -58,7 +60,9 @@ export async function createTransactionAction(
   const { data: tx, error } = await supabase
     .from("transactions")
     .insert({
-      user_id: user.id,
+      user_id: vaultOwnerId,
+      created_by_user_id: user.id,
+      created_by_name: actorName,
       account_id: values.account_id,
       category_id: values.category_id,
       type: values.type,
@@ -80,7 +84,7 @@ export async function createTransactionAction(
 
   if (values.tag_ids.length > 0) {
     const tagRows = values.tag_ids.map((tagId) => ({
-      user_id: user.id,
+      user_id: vaultOwnerId,
       transaction_id: tx.id,
       tag_id: tagId,
     }));
@@ -109,10 +113,11 @@ export async function updateTransactionAction(
   } = await supabase.auth.getUser();
   if (!user) return { ok: false, error: "Oturum bulunamadı." };
 
+  const { vaultOwnerId } = await resolveVaultContext(supabase, user);
   const values = parsed.data;
   if (
     values.receipt_path &&
-    !values.receipt_path.startsWith(`${user.id}/`)
+    !values.receipt_path.startsWith(`${vaultOwnerId}/`)
   ) {
     return { ok: false, error: "Geçersiz fiş dosya yolu." };
   }
@@ -132,7 +137,7 @@ export async function updateTransactionAction(
       receipt_path: values.receipt_path || null,
     })
     .eq("id", transactionId)
-    .eq("user_id", user.id)
+    .eq("user_id", vaultOwnerId)
     .is("deleted_at", null);
 
   if (error) {
@@ -143,12 +148,12 @@ export async function updateTransactionAction(
     .from("transaction_tags")
     .delete()
     .eq("transaction_id", transactionId)
-    .eq("user_id", user.id);
+    .eq("user_id", vaultOwnerId);
 
   if (values.tag_ids.length > 0) {
     await supabase.from("transaction_tags").insert(
       values.tag_ids.map((tagId) => ({
-        user_id: user.id,
+        user_id: vaultOwnerId,
         transaction_id: transactionId,
         tag_id: tagId,
       })),
@@ -168,11 +173,13 @@ export async function duplicateTransactionAction(
   } = await supabase.auth.getUser();
   if (!user) return { ok: false, error: "Oturum bulunamadı." };
 
+  const { vaultOwnerId, actorName } = await resolveVaultContext(supabase, user);
+
   const { data: orig } = await supabase
     .from("transactions")
     .select("*")
     .eq("id", transactionId)
-    .eq("user_id", user.id)
+    .eq("user_id", vaultOwnerId)
     .is("deleted_at", null)
     .single();
 
@@ -181,7 +188,9 @@ export async function duplicateTransactionAction(
   const { data: created, error } = await supabase
     .from("transactions")
     .insert({
-      user_id: user.id,
+      user_id: vaultOwnerId,
+      created_by_user_id: user.id,
+      created_by_name: actorName,
       account_id: orig.account_id,
       category_id: orig.category_id,
       type: orig.type,
@@ -212,11 +221,13 @@ export async function softDeleteTransactionAction(
   } = await supabase.auth.getUser();
   if (!user) return { ok: false, error: "Oturum bulunamadı." };
 
+  const { vaultOwnerId } = await resolveVaultContext(supabase, user);
+
   const { error } = await supabase
     .from("transactions")
     .update({ deleted_at: new Date().toISOString() })
     .eq("id", transactionId)
-    .eq("user_id", user.id)
+    .eq("user_id", vaultOwnerId)
     .is("deleted_at", null);
 
   if (error) {
@@ -236,7 +247,9 @@ export async function getReceiptSignedUrlAction(
   } = await supabase.auth.getUser();
   if (!user) return { ok: false, error: "Oturum bulunamadı." };
 
-  if (!receiptPath.startsWith(`${user.id}/`)) {
+  const { vaultOwnerId } = await resolveVaultContext(supabase, user);
+
+  if (!receiptPath.startsWith(`${vaultOwnerId}/`)) {
     return { ok: false, error: "Bu dosyaya erişim yetkiniz yok." };
   }
 

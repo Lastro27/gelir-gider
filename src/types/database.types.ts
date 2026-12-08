@@ -182,6 +182,98 @@ export type Database = {
         }
         Relationships: []
       }
+      household_invites: {
+        Row: {
+          accepted_at: string | null
+          accepted_by: string | null
+          created_at: string
+          expires_at: string
+          id: string
+          invite_code: string
+          invited_email: string | null
+          owner_id: string
+          status: string
+        }
+        ComputedFields: never
+        Insert: {
+          accepted_at?: string | null
+          accepted_by?: string | null
+          created_at?: string
+          expires_at?: string
+          id?: string
+          invite_code: string
+          invited_email?: string | null
+          owner_id: string
+          status?: string
+        }
+        Update: {
+          accepted_at?: string | null
+          accepted_by?: string | null
+          created_at?: string
+          expires_at?: string
+          id?: string
+          invite_code?: string
+          invited_email?: string | null
+          owner_id?: string
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "household_invites_accepted_by_fkey"
+            columns: ["accepted_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "household_invites_owner_id_fkey"
+            columns: ["owner_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      household_members: {
+        Row: {
+          created_at: string
+          id: string
+          member_id: string
+          owner_id: string
+          role: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          member_id: string
+          owner_id: string
+          role?: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          member_id?: string
+          owner_id?: string
+          role?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "household_members_member_id_fkey"
+            columns: ["member_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "household_members_owner_id_fkey"
+            columns: ["owner_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       notifications: {
         Row: {
           body: string
@@ -224,6 +316,7 @@ export type Database = {
       }
       profiles: {
         Row: {
+          active_vault_owner_id: string | null
           avatar_url: string | null
           created_at: string
           currency: string
@@ -238,6 +331,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          active_vault_owner_id?: string | null
           avatar_url?: string | null
           created_at?: string
           currency?: string
@@ -251,6 +345,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          active_vault_owner_id?: string | null
           avatar_url?: string | null
           created_at?: string
           currency?: string
@@ -263,7 +358,15 @@ export type Database = {
           timezone?: string
           updated_at?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "profiles_active_vault_owner_id_fkey"
+            columns: ["active_vault_owner_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       push_subscriptions: {
         Row: {
@@ -443,6 +546,8 @@ export type Database = {
           amount: number
           category_id: string
           created_at: string
+          created_by_name: string | null
+          created_by_user_id: string | null
           currency: string
           deleted_at: string | null
           description: string | null
@@ -466,6 +571,8 @@ export type Database = {
           amount: number
           category_id: string
           created_at?: string
+          created_by_name?: string | null
+          created_by_user_id?: string | null
           currency?: string
           deleted_at?: string | null
           description?: string | null
@@ -488,6 +595,8 @@ export type Database = {
           amount?: number
           category_id?: string
           created_at?: string
+          created_by_name?: string | null
+          created_by_user_id?: string | null
           currency?: string
           deleted_at?: string | null
           description?: string | null
@@ -521,6 +630,13 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "transactions_created_by_user_id_fkey"
+            columns: ["created_by_user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "transactions_recurring_rule_id_fkey"
             columns: ["recurring_rule_id"]
             isOneToOne: false
@@ -533,6 +649,8 @@ export type Database = {
         Row: {
           amount: number
           created_at: string
+          created_by_name: string | null
+          created_by_user_id: string | null
           currency: string
           deleted_at: string | null
           description: string | null
@@ -549,6 +667,8 @@ export type Database = {
         Insert: {
           amount: number
           created_at?: string
+          created_by_name?: string | null
+          created_by_user_id?: string | null
           currency?: string
           deleted_at?: string | null
           description?: string | null
@@ -564,6 +684,8 @@ export type Database = {
         Update: {
           amount?: number
           created_at?: string
+          created_by_name?: string | null
+          created_by_user_id?: string | null
           currency?: string
           deleted_at?: string | null
           description?: string | null
@@ -577,6 +699,13 @@ export type Database = {
           user_id?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "transfers_created_by_user_id_fkey"
+            columns: ["created_by_user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "transfers_from_account_id_fkey"
             columns: ["from_account_id"]
@@ -598,6 +727,7 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      accept_household_invite: { Args: { p_code: string }; Returns: string }
       advance_next_run_date: {
         Args: {
           p_current: string
@@ -605,6 +735,7 @@ export type Database = {
         }
         Returns: string
       }
+      can_access_vault: { Args: { p_owner_id: string }; Returns: boolean }
       delete_current_user_account: {
         Args: Record<PropertyKey, never>
         Returns: undefined
@@ -640,6 +771,30 @@ export type Database = {
           opening_balance_date: string
           transfer_in_total: number
           transfer_out_total: number
+        }[]
+      }
+      get_active_vault_owner_id: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
+      get_my_shared_vaults: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          joined_at: string
+          owner_email: string
+          owner_id: string
+          owner_name: string
+          role: string
+        }[]
+      }
+      get_my_vault_members: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          joined_at: string
+          member_email: string
+          member_id: string
+          member_name: string
+          role: string
         }[]
       }
       process_user_due_recurring: {
